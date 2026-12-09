@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../services/api'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 
 function formatDate(value) {
   if (!value) return '—'
@@ -84,43 +84,73 @@ function Dashboard() {
   const [decisionComments, setDecisionComments] = useState({})
   const [processing, setProcessing] = useState(false)
 
-  const loadDashboard = useCallback(async () => {
+  
+  const fetchDashboard = useCallback(async () => {
+    const emptyData = {
+      requests: [],
+      managers: [],
+      delegates: [],
+      delegations: [],
+    }
+
+    if (!role) return emptyData
+
+    if (role === 'REQUESTER') {
+      const [managerResponse, requestResponse] = await Promise.all([
+        api.get('/approvals/managers'),
+        api.get('/approvals/my-requests'),
+      ])
+
+      return {
+        ...emptyData,
+        managers: managerResponse.data.managers || [],
+        requests: requestResponse.data.requests || [],
+      }
+    }
+
+    if (role === 'MANAGER') {
+      const [requestResponse, delegateResponse, delegationResponse] =
+        await Promise.all([
+          api.get('/approvals/manager'),
+          api.get('/delegations/delegates'),
+          api.get('/delegations/manager'),
+        ])
+
+      return {
+        ...emptyData,
+        requests: requestResponse.data.requests || [],
+        delegates: delegateResponse.data.delegates || [],
+        delegations: delegationResponse.data.delegations || [],
+      }
+    }
+
+    if (role === 'DELEGATE') {
+      const [requestResponse, delegationResponse] = await Promise.all([
+        api.get('/delegate/requests'),
+        api.get('/delegations/my-delegations'),
+      ])
+
+      return {
+        ...emptyData,
+        requests: requestResponse.data.requests || [],
+        delegations: delegationResponse.data.delegations || [],
+      }
+    }
+
+    return emptyData
+  }, [role])
+
+  const refreshDashboard = async () => {
     setLoading(true)
     setError('')
 
     try {
-      if (role === 'REQUESTER') {
-        const [managerResponse, requestResponse] = await Promise.all([
-          api.get('/approvals/managers'),
-          api.get('/approvals/my-requests'),
-        ])
+      const data = await fetchDashboard()
 
-        setManagers(managerResponse.data.managers || [])
-        setRequests(requestResponse.data.requests || [])
-      }
-
-      if (role === 'MANAGER') {
-        const [requestResponse, delegateResponse, delegationResponse] =
-          await Promise.all([
-            api.get('/approvals/manager'),
-            api.get('/delegations/delegates'),
-            api.get('/delegations/manager'),
-          ])
-
-        setRequests(requestResponse.data.requests || [])
-        setDelegates(delegateResponse.data.delegates || [])
-        setDelegations(delegationResponse.data.delegations || [])
-      }
-
-      if (role === 'DELEGATE') {
-        const [requestResponse, delegationResponse] = await Promise.all([
-          api.get('/delegate/requests'),
-          api.get('/delegations/my-delegations'),
-        ])
-
-        setRequests(requestResponse.data.requests || [])
-        setDelegations(delegationResponse.data.delegations || [])
-      }
+      setRequests(data.requests)
+      setManagers(data.managers)
+      setDelegates(data.delegates)
+      setDelegations(data.delegations)
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -129,11 +159,42 @@ function Dashboard() {
     } finally {
       setLoading(false)
     }
-  }, [role])
+  }
 
   useEffect(() => {
-    loadDashboard()
-  }, [loadDashboard])
+    let cancelled = false
+
+    async function loadInitialDashboard() {
+      try {
+        const data = await fetchDashboard()
+
+        if (cancelled) return
+
+        setRequests(data.requests)
+        setManagers(data.managers)
+        setDelegates(data.delegates)
+        setDelegations(data.delegations)
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.message ||
+            'Unable to load dashboard information.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadInitialDashboard()
+
+    return () => {
+      cancelled = true
+    }
+  }, [fetchDashboard])
+
 
   const clearMessages = () => {
     setError('')
@@ -161,7 +222,7 @@ function Dashboard() {
       })
 
       setActiveTab('My Requests')
-      await loadDashboard()
+      await refreshDashboard()
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -187,7 +248,7 @@ function Dashboard() {
         password: '',
       })
 
-      await loadDashboard()
+      await refreshDashboard()
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -213,7 +274,7 @@ function Dashboard() {
         endDate: '',
       })
 
-      await loadDashboard()
+      await refreshDashboard()
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -244,7 +305,7 @@ function Dashboard() {
       }
 
       setSuccess(`Request ${status.toLowerCase()} successfully.`)
-      await loadDashboard()
+      await refreshDashboard()
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -263,7 +324,7 @@ function Dashboard() {
       await api.patch(`/delegations/${delegationId}/deactivate`)
 
       setSuccess('Delegation deactivated successfully.')
-      await loadDashboard()
+      await refreshDashboard()
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -534,7 +595,7 @@ function Dashboard() {
             </div>
             <button
               className="secondary-button"
-              onClick={loadDashboard}
+              onClick={refreshDashboard}
               disabled={loading}
             >
               Refresh
@@ -598,7 +659,7 @@ function Dashboard() {
             </div>
             <button
               className="secondary-button"
-              onClick={loadDashboard}
+              onClick={refreshDashboard}
               disabled={loading}
             >
               Refresh
@@ -848,7 +909,7 @@ function Dashboard() {
             </div>
             <button
               className="secondary-button"
-              onClick={loadDashboard}
+              onClick={refreshDashboard}
               disabled={loading}
             >
               Refresh
@@ -981,7 +1042,7 @@ function Dashboard() {
 
             <button
               className="secondary-button"
-              onClick={loadDashboard}
+              onClick={refreshDashboard}
               disabled={loading}
             >
               {loading ? 'Loading...' : '↻ Refresh'}
